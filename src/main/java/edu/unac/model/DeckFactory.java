@@ -1,35 +1,39 @@
 package edu.unac.model;
 
-import java.util.Stack;
+import org.springframework.stereotype.Component;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
+@Component
 public class DeckFactory {
-
-    private static final int MAX_NUMERIC_VALUE = 12;
-
-    /**
-     * Creates a standard Flip7 deck with only numeric cards.
-     * Rules:
-     * - One '0'
-     * - One '1'
-     * - 'N' cards of value 'N' (for N >= 2)
-     */
     public Deck createStandardDeck() {
-        Stack<Card> initialCards = new Stack<>();
+        List<Card> cards = new ArrayList<>();
 
-        // Add 0 and 1
-        initialCards.push(new NumericCard(0));
-        initialCards.push(new NumericCard(1));
-
-        // Add the rest of the cards (2 to 12)
-        for (int currentValue = 2; currentValue <= MAX_NUMERIC_VALUE; currentValue++) {
-            for (int count = 0; count < currentValue; count++) {
-                initialCards.push(new NumericCard(currentValue));
+        // 1. Cartas Numéricas (79 cartas)
+        cards.add(new Card("0", CardType.NUMBER, 0)); // El único cero
+        for (int i = 1; i <= 12; i++) {
+            for (int j = 0; j < i; j++) {
+                cards.add(new Card(String.valueOf(i), CardType.NUMBER, i));
             }
         }
 
-        Deck deck = new Deck(initialCards);
-        deck.shuffle();
+        // 2. Cartas de Acción Oficiales (9 cartas)
+        for (int i = 0; i < 3; i++) {
+            cards.add(new Card("Salva", CardType.SECOND_CHANCE, 0));
+            cards.add(new Card("Congelar", CardType.FREEZE, 0));
+            cards.add(new Card("Flip 3", CardType.FLIP_THREE, 0));
+        }
 
-        return deck;
+        // 3. Modificadores de Puntaje Exactos (6 cartas)
+        cards.add(new Card("+10", CardType.PLUS_POINTS, 10));
+        cards.add(new Card("+8", CardType.PLUS_POINTS, 8));
+        cards.add(new Card("+6", CardType.PLUS_POINTS, 6));
+        cards.add(new Card("+4", CardType.PLUS_POINTS, 4));
+        cards.add(new Card("+2", CardType.PLUS_POINTS, 2));
+        cards.add(new Card("x2", CardType.MULTIPLIER, 2));
+
+        Collections.shuffle(cards);
+        return new Deck(cards);
     }
 }

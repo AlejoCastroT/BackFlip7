@@ -6,7 +6,7 @@ import java.util.UUID;
 
 public class Game {
     private static final int SCORE_TO_WIN = 200;
-    private static final int MIN_PLAYERS = 4;
+    private static final int MIN_PLAYERS = 2;
 
     private final String id;
     private final List<Player> players;

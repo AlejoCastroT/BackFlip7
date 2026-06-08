@@ -9,8 +9,16 @@ import edu.unac.model.Game;
 import edu.unac.model.Player;
 import edu.unac.repository.GameRepository;
 import edu.unac.service.GameEngineService;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/games")
@@ -19,25 +27,19 @@ public class GameController {
 
     private final GameRepository gameRepository;
     private final DeckFactory deckFactory;
-    private final GameEngineService gameEngine; // Añadimos el motor del juego
+    private final GameEngineService gameEngine;
 
-    // Inyectamos el GameEngineService en el constructor
-    public GameController(GameRepository gameRepository, GameEngineService gameEngine) {
+    public GameController(GameRepository gameRepository, GameEngineService gameEngine, DeckFactory deckFactory) {
         this.gameRepository = gameRepository;
         this.gameEngine = gameEngine;
-        this.deckFactory = new DeckFactory();
+        this.deckFactory = deckFactory;
     }
 
     @PostMapping
-    public ResponseEntity<GameResponse> createGame(@RequestBody CreateGameRequest request) {
-        if (request.playerNames() == null || request.playerNames().size() < 4) {
-            return ResponseEntity.badRequest()
-                    .body(new GameResponse(null, "ERROR", "At least 4 players are required to start Flip7."));
-        }
-
+    public ResponseEntity<GameResponse> createGame(@Valid @RequestBody CreateGameRequest request) {
         Game newGame = new Game();
         for (String name : request.playerNames()) {
-            newGame.addPlayer(new Player(name));
+            newGame.addPlayer(new Player(java.util.UUID.randomUUID().toString(), name));
         }
 
         newGame.startGame(deckFactory);
@@ -49,48 +51,48 @@ public class GameController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<GameStateResponse> getGameState(@PathVariable String id) {
-        return gameRepository.findById(id)
-                .map(game -> {
-                    String currentPlayerId = null;
-                    String currentPlayerName = null;
-                    boolean isRoundFinished = true;
-
-                    if (game.getCurrentRound() != null) {
-                        isRoundFinished = game.getCurrentRound().isFinished();
-                        if (!isRoundFinished) {
-                            currentPlayerId = game.getCurrentRound().getCurrentPlayer().getId();
-                            currentPlayerName = game.getCurrentRound().getCurrentPlayer().getName();
-                        }
-                    }
-
-                    GameStateResponse response = new GameStateResponse(
-                            game.getId(),
-                            game.getStatus().name(),
-                            isRoundFinished,
-                            currentPlayerId,
-                            currentPlayerName,
-                            game.getPlayers()
-                    );
-
-                    return ResponseEntity.ok(response);
-                })
-                .orElseGet(() -> ResponseEntity.notFound().build());
-    }
-
-    // --- NUEVO ENDPOINT PARA JUGAR ---
-    @PostMapping("/{id}/action")
-    public ResponseEntity<GameResponse> playAction(
-            @PathVariable String id,
-            @RequestBody GameActionRequest request) {
-
-        // 1. Buscamos la partida
+    public ResponseEntity<?> getGameState(@PathVariable String id) {
         Game game = gameRepository.findById(id).orElse(null);
         if (game == null) {
-            return ResponseEntity.notFound().build();
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(new GameResponse(id, "ERROR", "Game not found"));
         }
 
-        // 2. Buscamos al jugador por su ID
+        String currentPlayerId = null;
+        String currentPlayerName = null;
+        boolean isRoundFinished = true;
+
+        if (game.getCurrentRound() != null) {
+            isRoundFinished = game.getCurrentRound().isFinished();
+            if (!isRoundFinished) {
+                currentPlayerId = game.getCurrentRound().getCurrentPlayer().getId();
+                currentPlayerName = game.getCurrentRound().getCurrentPlayer().getName();
+            }
+        }
+
+        GameStateResponse response = new GameStateResponse(
+                game.getId(),
+                game.getStatus().name(),
+                isRoundFinished,
+                currentPlayerId,
+                currentPlayerName,
+                game.getPlayers()
+        );
+
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/{id}/action")
+    public ResponseEntity<?> playAction(
+            @PathVariable String id,
+            @Valid @RequestBody GameActionRequest request) {
+
+        Game game = gameRepository.findById(id).orElse(null);
+        if (game == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(new GameResponse(id, "ERROR", "Game not found"));
+        }
+
         Player player = game.getPlayers().stream()
                 .filter(p -> p.getId().equals(request.playerId()))
                 .findFirst()
@@ -100,47 +102,49 @@ public class GameController {
             return ResponseEntity.badRequest().body(new GameResponse(id, game.getStatus().name(), "Player not found"));
         }
 
-        // 3. Ejecutamos la acción en el motor del juego
         try {
             if ("HIT".equalsIgnoreCase(request.action())) {
                 gameEngine.playHit(game, player);
             } else if ("STAND".equalsIgnoreCase(request.action())) {
                 gameEngine.playStand(game, player);
+            } else if ("APPLY_ACTION".equalsIgnoreCase(request.action())) {
+                gameEngine.playTargetedAction(game, player, request.targetId());
             } else {
-                return ResponseEntity.badRequest().body(new GameResponse(id, game.getStatus().name(), "Invalid action. Use HIT or STAND."));
+                return ResponseEntity.badRequest().body(new GameResponse(id, game.getStatus().name(), "Invalid action."));
             }
         } catch (IllegalStateException e) {
-            // Captura errores como "No es tu turno" o "La ronda ya terminó"
             return ResponseEntity.badRequest().body(new GameResponse(id, game.getStatus().name(), e.getMessage()));
         }
+
+        gameRepository.save(game);
 
         return ResponseEntity.ok(new GameResponse(id, game.getStatus().name(), "Action executed successfully"));
     }
 
-    // --- ENDPOINT TRAMPA SOLO PARA PRUEBAS ---
     @PostMapping("/{id}/force-win")
-    public ResponseEntity<GameResponse> forceWin(@PathVariable String id) {
+    public ResponseEntity<?> forceWin(@PathVariable String id) {
         Game game = gameRepository.findById(id).orElse(null);
         if (game == null) {
-            return ResponseEntity.notFound().build();
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(new GameResponse(id, "ERROR", "Game not found"));
         }
 
-        // Ejecutamos la trampa
         gameEngine.forceWin(game);
+        gameRepository.save(game);
 
         return ResponseEntity.ok(new GameResponse(
                 id,
                 game.getStatus().name(),
-                "¡Trampa activada! El jugador 1 ha ganado y la partida se guardó en la BD."
+                "Trampa activada! El jugador 1 ha ganado y la partida se guardo en la BD."
         ));
     }
 
-    // --- ENDPOINT PARA INICIAR SIGUIENTE RONDA ---
     @PostMapping("/{id}/next-round")
-    public ResponseEntity<GameResponse> startNextRound(@PathVariable String id) {
+    public ResponseEntity<?> startNextRound(@PathVariable String id) {
         Game game = gameRepository.findById(id).orElse(null);
         if (game == null) {
-            return ResponseEntity.notFound().build();
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(new GameResponse(id, "ERROR", "Game not found"));
         }
 
         if (game.isGameOver()) {
@@ -148,7 +152,7 @@ public class GameController {
         }
 
         game.startNewRound(deckFactory);
-        gameRepository.save(game); // Guardamos el nuevo estado de la ronda
+        gameRepository.save(game);
 
         return ResponseEntity.ok(new GameResponse(id, game.getStatus().name(), "New round started successfully"));
     }

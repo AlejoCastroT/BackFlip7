@@ -19,7 +19,7 @@ public class Round {
 
     private void resetPlayersState() {
         for (Player player : players) {
-            player.resetForNewRound();
+            player.resetRound();
         }
     }
 

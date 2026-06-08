@@ -18,92 +18,156 @@ public class GameEngineService {
     public void playHit(Game game, Player player) {
         Round currentRound = game.getCurrentRound();
 
-        if (currentRound.isFinished()) {
-            throw new IllegalStateException("The round is already finished.");
-        }
-        if (!currentRound.getCurrentPlayer().getId().equals(player.getId())) {
-            throw new IllegalStateException("It is not this player's turn.");
+        if (currentRound.isFinished() || !currentRound.getCurrentPlayer().getId().equals(player.getId())) {
+            throw new IllegalStateException("Invalid turn or game is paused.");
         }
 
-        // 1. El jugador saca una sola carta
         Card drawnCard = currentRound.getDeck().draw();
         player.receiveCard(drawnCard);
 
-        // 2. Evaluamos si perdió o alcanzó el máximo automáticamente
         if (scoreCalculator.hasDuplicate(player.getCurrentHand())) {
-            player.bust();
+            if (!player.triggerSecondChance()) player.bust();
         } else if (scoreCalculator.hasReachedSevenDifferentCards(player.getCurrentHand())) {
-            player.stand();
+            endRoundImmediately(game);
+            checkRoundCompletionOrNextTurn(game);
+            return;
         }
 
-        // 3. Evaluamos qué hacer con el turno
+        if (player.getRoundState() == PlayerRoundState.PLAYING) {
+            // 🔥 CORRECCIÓN: Ahora puedes atacar a cualquiera que NO esté BUSTED (Incluye a los STANDING)
+            boolean hasValidTargets = game.getPlayers().stream()
+                    .anyMatch(p -> !p.getId().equals(player.getId()) && p.getRoundState() != PlayerRoundState.BUSTED);
+
+            if (hasValidTargets && (drawnCard.getType() == CardType.FREEZE || drawnCard.getType() == CardType.FLIP_THREE)) {
+                player.setRoundState(PlayerRoundState.CHOOSING_TARGET);
+                return;
+            }
+        }
+
         checkRoundCompletionOrNextTurn(game);
+    }
+
+    public void playTargetedAction(Game game, Player player, String targetId) {
+        if (player.getRoundState() != PlayerRoundState.CHOOSING_TARGET) throw new IllegalStateException("Not in targeting phase.");
+        if (!game.getCurrentRound().getCurrentPlayer().getId().equals(player.getId())) throw new IllegalStateException("Not your turn.");
+
+        Player target = game.getPlayers().stream().filter(p -> p.getId().equals(targetId)).findFirst().orElse(null);
+
+        // 🔥 CORRECCIÓN: El ataque solo falla si intentas pegarle a alguien que ya explotó (BUSTED)
+        if (target == null || target.getRoundState() == PlayerRoundState.BUSTED) throw new IllegalStateException("Invalid target.");
+
+        Card lastCard = player.getCurrentHand().get(player.getCurrentHand().size() - 1);
+        player.setRoundState(PlayerRoundState.PLAYING);
+
+        if (lastCard.getType() == CardType.FREEZE) {
+            target.stand();
+        } else if (lastCard.getType() == CardType.FLIP_THREE) {
+
+            // Si la víctima estaba plantada, la "despertamos" temporalmente para el ataque
+            boolean wasStanding = (target.getRoundState() == PlayerRoundState.STANDING);
+            if (wasStanding) target.setRoundState(PlayerRoundState.PLAYING);
+
+            boolean counterAttack = executeFlipThreeRaid(game, target);
+
+            if (counterAttack) {
+                Round currentRound = game.getCurrentRound();
+                while (!currentRound.getCurrentPlayer().getId().equals(target.getId())) {
+                    currentRound.moveToNextPlayer();
+                }
+                return;
+            } else {
+                // Si sobrevivió a las 3 cartas y no contraatacó, la volvemos a dejar plantada
+                if (wasStanding && target.getRoundState() == PlayerRoundState.PLAYING) {
+                    target.stand();
+                }
+            }
+        }
+
+        checkRoundCompletionOrNextTurn(game);
+    }
+
+    private boolean executeFlipThreeRaid(Game game, Player target) {
+        Round currentRound = game.getCurrentRound();
+        for (int i = 0; i < 3; i++) {
+            if (target.getRoundState() != PlayerRoundState.PLAYING) return false;
+
+            Card drawnCard = currentRound.getDeck().draw();
+            target.receiveCard(drawnCard);
+
+            if (scoreCalculator.hasDuplicate(target.getCurrentHand())) {
+                if (!target.triggerSecondChance()) {
+                    target.bust();
+                    return false;
+                }
+            } else if (scoreCalculator.hasReachedSevenDifferentCards(target.getCurrentHand())) {
+                endRoundImmediately(game);
+                return false;
+            }
+
+            if (target.getRoundState() == PlayerRoundState.PLAYING) {
+                boolean hasValidTargets = game.getPlayers().stream()
+                        .anyMatch(p -> !p.getId().equals(target.getId()) && p.getRoundState() != PlayerRoundState.BUSTED);
+
+                if (hasValidTargets && (drawnCard.getType() == CardType.FREEZE || drawnCard.getType() == CardType.FLIP_THREE)) {
+                    target.setRoundState(PlayerRoundState.CHOOSING_TARGET);
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public void playStand(Game game, Player player) {
-        Round currentRound = game.getCurrentRound();
-
-        if (currentRound.isFinished()) {
-            throw new IllegalStateException("The round is already finished.");
+        if (game.getCurrentRound().getCurrentPlayer().getId().equals(player.getId())) {
+            player.stand();
+            checkRoundCompletionOrNextTurn(game);
         }
-        if (!currentRound.getCurrentPlayer().getId().equals(player.getId())) {
-            throw new IllegalStateException("It is not this player's turn.");
-        }
-
-        // El jugador decide no pedir más cartas en esta ronda
-        player.stand();
-        checkRoundCompletionOrNextTurn(game);
     }
 
-    // --- NUEVO MÉTODO CENTRALIZADO ---
+    private void endRoundImmediately(Game game) {
+        for (Player p : game.getPlayers()) {
+            if (p.getRoundState() == PlayerRoundState.PLAYING || p.getRoundState() == PlayerRoundState.CHOOSING_TARGET) {
+                p.stand();
+            }
+        }
+    }
+
     private void checkRoundCompletionOrNextTurn(Game game) {
         Round currentRound = game.getCurrentRound();
+        if (currentRound.getCurrentPlayer().getRoundState() == PlayerRoundState.CHOOSING_TARGET) return;
 
-        // Verificamos si aún queda alguien que no se haya plantado ni quemado
         boolean allFinished = game.getPlayers().stream()
-                .noneMatch(p -> p.getRoundState() == PlayerRoundState.PLAYING);
+                .noneMatch(p -> p.getRoundState() == PlayerRoundState.PLAYING || p.getRoundState() == PlayerRoundState.CHOOSING_TARGET);
 
         if (!allFinished) {
-            // Si todavía hay gente jugando, OBLIGATORIAMENTE pasamos el turno al siguiente
-            currentRound.moveToNextPlayer();
+            int emergencyBreak = 0;
+            do {
+                currentRound.moveToNextPlayer();
+                emergencyBreak++;
+            } while (currentRound.getCurrentPlayer().getRoundState() != PlayerRoundState.PLAYING
+                    && emergencyBreak < game.getPlayers().size() * 2);
         } else {
-            // Si ya todos se plantaron (o perdieron), se acaba la ronda para todos
             if (!currentRound.isFinished()) {
                 currentRound.markAsFinished();
-
                 GameHistory history = new GameHistory(game.getId(), "UNDETERMINED");
-
                 for (Player p : game.getPlayers()) {
-                    int pointsGainedInThisRound = 0;
-                    if (p.getRoundState() == PlayerRoundState.STANDING) {
-                        pointsGainedInThisRound = scoreCalculator.calculateScore(p.getCurrentHand());
-                        p.addScore(pointsGainedInThisRound);
-                    }
-
-                    RoundScoreRecord scoreRecord = new RoundScoreRecord(
-                            game.getRoundCounter(),
-                            p.getName(),
-                            pointsGainedInThisRound
-                    );
-                    history.addScoreRecord(scoreRecord);
+                    int pointsGained = (p.getRoundState() == PlayerRoundState.STANDING) ? scoreCalculator.calculateScore(p.getCurrentHand()) : 0;
+                    p.addScore(pointsGained);
+                    history.addScoreRecord(new RoundScoreRecord(game.getRoundCounter(), p.getName(), pointsGained));
                 }
-
                 if (game.isGameOver()) {
                     game.finishGame();
                     history.setWinnerName(game.getWinner().getName());
                     gameHistoryRepository.save(history);
-                    System.out.println("🏆 Game results successfully saved to Database!");
                 }
             }
         }
     }
 
-    // --- MÉTODO TRAMPA SOLO PARA PRUEBAS ---
     public void forceWin(Game game) {
         if (game.getPlayers().isEmpty()) return;
-        Player luckyPlayer = game.getPlayers().get(0);
-        luckyPlayer.addScore(250);
-        luckyPlayer.stand();
+        game.getPlayers().get(0).addScore(250);
+        game.getPlayers().forEach(p -> { if(p.getRoundState() == PlayerRoundState.PLAYING) p.stand(); });
         checkRoundCompletionOrNextTurn(game);
     }
 }

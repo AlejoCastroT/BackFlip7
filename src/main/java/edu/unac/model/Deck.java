@@ -1,32 +1,27 @@
 package edu.unac.model;
 
-import java.util.Collections;
-import java.util.EmptyStackException;
-import java.util.Stack;
+import java.util.ArrayList;
+import java.util.List;
 
 public class Deck {
-    private final Stack<Card> cards;
+    private final List<Card> cards;
 
-    public Deck(Stack<Card> cards) {
-        this.cards = cards;
+    // Este es el constructor que IntelliJ te estaba pidiendo
+    public Deck(List<Card> cards) {
+        this.cards = new ArrayList<>(cards);
     }
 
-    public void shuffle() {
-        Collections.shuffle(this.cards);
-    }
-
+    // Método para sacar una carta del mazo
     public Card draw() {
-        if (this.cards.isEmpty()) {
-            throw new EmptyStackException();
+        if (cards.isEmpty()) {
+            throw new IllegalStateException("¡No quedan más cartas en el mazo!");
         }
-        return this.cards.pop();
+        // Sacamos la carta de arriba (la primera de la lista)
+        return cards.remove(0);
     }
 
-    public int getRemainingCardsCount() {
-        return this.cards.size();
-    }
-
-    public boolean isEmpty() {
-        return this.cards.isEmpty();
+    // Método para saber cuántas cartas quedan (útil para el futuro)
+    public int getRemainingCards() {
+        return cards.size();
     }
 }
