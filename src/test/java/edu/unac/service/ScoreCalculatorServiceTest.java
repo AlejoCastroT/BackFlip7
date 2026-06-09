@@ -36,6 +36,16 @@ class ScoreCalculatorServiceTest {
     }
 
     @Test
+    void calculateScoreReturnsBasePointsWhenNoSpecialRulesApply() {
+        List<Card> hand = List.of(
+                new Card("4", CardType.NUMBER, 4),
+                new Card("+2", CardType.PLUS_POINTS, 2)
+        );
+
+        assertEquals(6, service.calculateScore(hand));
+    }
+
+    @Test
     void hasDuplicateDetectsRepeatedNumberCards() {
         List<Card> hand = List.of(
                 new Card("3", CardType.NUMBER, 3),
@@ -53,5 +63,25 @@ class ScoreCalculatorServiceTest {
                 .toList();
 
         assertFalse(service.hasReachedSevenDifferentCards(hand));
+    }
+
+    @Test
+    void hasDuplicateReturnsFalseForUniqueNumbers() {
+        List<Card> hand = List.of(
+                new Card("1", CardType.NUMBER, 1),
+                new Card("2", CardType.NUMBER, 2),
+                new Card("Congelar", CardType.FREEZE, 0)
+        );
+
+        assertFalse(service.hasDuplicate(hand));
+    }
+
+    @Test
+    void hasReachedSevenDifferentCardsReturnsTrueForSevenUniqueNumbers() {
+        List<Card> hand = IntStream.rangeClosed(1, 7)
+                .mapToObj(i -> new Card(String.valueOf(i), CardType.NUMBER, i))
+                .toList();
+
+        assertTrue(service.hasReachedSevenDifferentCards(hand));
     }
 }

@@ -71,9 +71,7 @@ public class GameEngineService {
 
             if (counterAttack) {
                 Round currentRound = game.getCurrentRound();
-                while (!currentRound.getCurrentPlayer().getId().equals(target.getId())) {
-                    currentRound.moveToNextPlayer();
-                }
+                currentRound.moveToPlayer(target);
                 return;
             } else {
                 // Si sobrevivió a las 3 cartas y no contraatacó, la volvemos a dejar plantada
@@ -149,19 +147,28 @@ public class GameEngineService {
         } else {
             if (!currentRound.isFinished()) {
                 currentRound.markAsFinished();
-                GameHistory history = new GameHistory(game.getId(), "UNDETERMINED");
+                GameHistory history = getOrCreateHistory(game);
                 for (Player p : game.getPlayers()) {
-                    int pointsGained = (p.getRoundState() == PlayerRoundState.STANDING) ? scoreCalculator.calculateScore(p.getCurrentHand()) : 0;
-                    p.addScore(pointsGained);
-                    history.addScoreRecord(new RoundScoreRecord(game.getRoundCounter(), p.getName(), pointsGained));
+                    int roundScore = (p.getRoundState() == PlayerRoundState.STANDING)
+                            ? scoreCalculator.calculateScore(p.getCurrentHand())
+                            : 0;
+                    p.addScore(roundScore);
+                    history.addScoreRecord(new RoundScoreRecord(game.getRoundCounter(), p.getName(), roundScore));
                 }
                 if (game.isGameOver()) {
                     game.finishGame();
                     history.setWinnerName(game.getWinner().getName());
-                    gameHistoryRepository.save(history);
                 }
+                gameHistoryRepository.save(history);
             }
         }
+    }
+
+    private GameHistory getOrCreateHistory(Game game) {
+        if (game.getHistory() == null) {
+            game.setHistory(new GameHistory(game.getId(), "UNDETERMINED"));
+        }
+        return game.getHistory();
     }
 
     public void forceWin(Game game) {

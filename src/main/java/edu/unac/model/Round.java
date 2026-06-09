@@ -42,6 +42,16 @@ public class Round {
         checkIfRoundIsFinished();
     }
 
+    public void moveToPlayer(Player player) {
+        int targetIndex = players.indexOf(player);
+        if (targetIndex < 0) {
+            throw new IllegalArgumentException("Player is not part of this round.");
+        }
+
+        currentPlayerIndex = targetIndex;
+        checkIfRoundIsFinished();
+    }
+
     public void markAsFinished() {
         this.isFinished = true;
     }
@@ -49,7 +59,8 @@ public class Round {
     private void checkIfRoundIsFinished() {
         // A round is finished if NO players are ACTIVE
         boolean anyoneActive = players.stream()
-                .anyMatch(p -> p.getRoundState() == PlayerRoundState.PLAYING);
+                .anyMatch(p -> p.getRoundState() == PlayerRoundState.PLAYING
+                        || p.getRoundState() == PlayerRoundState.CHOOSING_TARGET);
 
         if (!anyoneActive) {
             this.isFinished = true;

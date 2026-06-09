@@ -13,6 +13,7 @@ public class Game {
     private Round currentRound;
     private GameStatus status;
     private int startingPlayerIndex;
+    private GameHistory history;
 
     // NUEVO: Contador de rondas
     private int roundCounter;
@@ -23,6 +24,7 @@ public class Game {
         this.status = GameStatus.WAITING_FOR_PLAYERS;
         this.startingPlayerIndex = 0;
         this.roundCounter = 0;
+        this.history = null;
     }
 
     public void addPlayer(Player player) {
@@ -75,4 +77,6 @@ public class Game {
     public Round getCurrentRound() { return currentRound; }
     public GameStatus getStatus() { return status; }
     public int getRoundCounter() { return roundCounter; } // Getter de la ronda
+    public GameHistory getHistory() { return history; }
+    public void setHistory(GameHistory history) { this.history = history; }
 }
